@@ -1,0 +1,13 @@
+# CMake build files
+build/
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+Makefile
+
+# Executables and libraries
+*.exe
+*.dll
+*.so
+*.a
+*.lib
