@@ -22,8 +22,12 @@ typedef NTSTATUS (NTAPI *pNtSetInformationJobObject)(
     ULONG JobObjectInformationLength
 );
 
-void logError(const std::wstring& message) {
-    std::wcerr << L"[ERROR] " << message << L" (Code: " << GetLastError() << L")" << std::endl;
+void logError(const std::wstring& message, HRESULT hr = S_OK) {
+    std::wcerr << L"[ERROR] " << message;
+    if (hr != S_OK) {
+        std::wcerr << L" (HRESULT: 0x" << std::hex << hr << std::dec << L")";
+    }
+    std::wcerr << L" (LastError: " << GetLastError() << L")" << std::endl;
 }
 
 bool setDllPermissions(const std::wstring& dllPath) {
@@ -203,8 +207,8 @@ int main(int argc, char* argv[]) {
     }
 
 
-    if (argc != 2) {
-        std::cout << "Usage: " << argv[0] << " <path_to_dll>" << std::endl;
+    if (argc < 2 || argc > 4) {
+        std::cout << "Usage: " << argv[0] << " <path_to_dll> [AUMID] [PackageFullName]" << std::endl;
         return 1;
     }
 
@@ -217,8 +221,36 @@ int main(int argc, char* argv[]) {
         dllPath.resize(size_needed - 1);
     }
 
-    const std::wstring appAumid = L"Microsoft.MinecraftUWP_8wekyb3d8bbwe!App";
-    const std::wstring packageFullName = L"Microsoft.MinecraftUWP_1.20.12.1_x64__8wekyb3d8bbwe"; // This needs to be updated for the correct version
+    std::wstring appAumid = L"Microsoft.MinecraftUWP_8wekyb3d8bbwe!App";
+    std::wstring packageFullName = L"Microsoft.MinecraftUWP_1.20.12.1_x64__8wekyb3d8bbwe";
+
+    if (argc >= 3) {
+        const char* aumidAnsi = argv[2];
+        size_needed = MultiByteToWideChar(CP_ACP, 0, aumidAnsi, -1, NULL, 0);
+        appAumid.resize(size_needed, 0);
+        MultiByteToWideChar(CP_ACP, 0, aumidAnsi, -1, &appAumid[0], size_needed);
+        if (size_needed > 0 && appAumid[size_needed - 1] == L'\0') {
+            appAumid.resize(size_needed - 1);
+        }
+    }
+
+    if (argc == 4) {
+        const char* packageFullNameAnsi = argv[3];
+        size_needed = MultiByteToWideChar(CP_ACP, 0, packageFullNameAnsi, -1, NULL, 0);
+        packageFullName.resize(size_needed, 0);
+        MultiByteToWideChar(CP_ACP, 0, packageFullNameAnsi, -1, &packageFullName[0], size_needed);
+        if (size_needed > 0 && packageFullName[size_needed - 1] == L'\0') {
+            packageFullName.resize(size_needed - 1);
+        }
+    }
+
+    if (argc < 4) {
+        if (argc == 2) {
+            std::wcout << L"Using default AUMID: " << appAumid << std::endl;
+        }
+        std::wcout << L"Using default PackageFullName: " << packageFullName << std::endl;
+        std::wcout << L"If these are incorrect, please provide them as arguments." << std::endl;
+    }
 
     if (!setDllPermissions(dllPath)) {
         std::wcout << L"Failed to set DLL permissions. This may require administrator privileges." << std::endl;
@@ -232,7 +264,7 @@ int main(int argc, char* argv[]) {
 
     hr = CoCreateInstance(CLSID_PackageDebugSettings, NULL, CLSCTX_INPROC_SERVER, IID_IPackageDebugSettings, (LPVOID*)&pPackageDebugSettings);
     if (FAILED(hr)) {
-        logError(L"CoCreateInstance for PackageDebugSettings failed");
+        logError(L"CoCreateInstance for PackageDebugSettings failed", hr);
         CoUninitialize();
         return 1;
     }
@@ -241,7 +273,7 @@ int main(int argc, char* argv[]) {
     GetModuleFileNameW(NULL, selfPath, MAX_PATH);
     hr = pPackageDebugSettings->EnableDebugging(packageFullName.c_str(), selfPath, NULL);
     if (FAILED(hr)) {
-        logError(L"EnableDebugging failed");
+        logError(L"EnableDebugging failed", hr);
         pPackageDebugSettings->Release();
         CoUninitialize();
         return 1;
@@ -249,7 +281,7 @@ int main(int argc, char* argv[]) {
 
     hr = CoCreateInstance(CLSID_ApplicationActivationManager, NULL, CLSCTX_INPROC_SERVER, IID_IApplicationActivationManager, (LPVOID*)&appManager);
     if (FAILED(hr)) {
-        logError(L"CoCreateInstance for ApplicationActivationManager failed");
+        logError(L"CoCreateInstance for ApplicationActivationManager failed", hr);
         pPackageDebugSettings->DisableDebugging(packageFullName.c_str());
         pPackageDebugSettings->Release();
         CoUninitialize();
@@ -261,7 +293,7 @@ int main(int argc, char* argv[]) {
     appManager->Release();
 
     if (FAILED(hr)) {
-        logError(L"ActivateApplication failed");
+        logError(L"ActivateApplication failed", hr);
     }
 
     DWORD suspendedPid = readPidFromFile();
